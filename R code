@@ -1,0 +1,71 @@
+# Load libraries
+library(dplyr)
+library(lubridate)
+library(hms)
+
+# Load two grocery datasets
+g1 <- read.csv("grocery_data1.csv")
+g2 <- read.csv("grocery_data2.csv")
+
+# Ensure date/time columns are correctly formatted
+g1$Date <- mdy(g1$Date)
+g2$Date <- dmy(g2$Date)
+
+# Combine two datasets
+grocery <- bind_rows(g1, g2)
+
+# Time is in "HH:MM:SS" → convert to time-of-day object
+grocery$Time <- as_hms(grocery$Time)
+
+# Extract week number (ISO week) and hour of day
+grocery <- grocery %>%
+  mutate(
+    SalesValue = PriceUSD * Quantity,   # value of each transaction line
+    week       = week(Date),         # ISO week number
+    hour       = hour(Time)             # hour of day (0–23)
+  )
+
+# 1. Week with smallest absolute deviation vs. mean weekly sales (for June 1 to Aug 31)
+
+sales_summer <- grocery %>%
+  filter(Date >= as.Date("2023-06-01") & Date <= as.Date("2023-08-31"))
+weekly_sales <- sales_summer %>%
+  group_by(week) %>%
+  summarise(
+    total_sales = sum(SalesValue, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+mean_weekly <- mean(weekly_sales$total_sales, na.rm = TRUE)
+
+smallest_sales_deviation <- weekly_sales %>%
+  mutate(abs_dev = abs(total_sales - mean_weekly)) %>%
+  filter(abs_dev == min(abs_dev)) %>%
+  pull(week) %>%
+  as.integer()
+
+# 2. Hour of day with highest total sales (0–23)
+
+hourly_sales <- grocery %>%
+  group_by(hour) %>%
+  summarise(
+    total_sales = sum(SalesValue, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+most_hourly_sales <- hourly_sales %>%
+  filter(total_sales == max(total_sales)) %>%
+  pull(hour) %>%
+  as.integer()
+
+# 3. Days between three purchases of cornflakes by CustomerID 107
+
+cornflakes_days <- grocery %>%
+  filter(
+    CustomerID == 107,
+    grepl("cornflakes", tolower(ProductName))
+  ) %>%
+  arrange(Date) %>%
+  pull(Date) %>%          # extract the Date column as a vector
+  diff() %>%              # compute differences between successive dates
+  as.integer()            # convert difftime to integer days
